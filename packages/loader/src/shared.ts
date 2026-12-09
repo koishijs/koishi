@@ -293,7 +293,8 @@ export abstract class Loader {
   }
 
   keyFor(plugin: any) {
-    const name = this.store.get(this.app.registry.resolve(plugin))
+    const key = this.app.registry.resolve(plugin)
+    const name = this.store.get(key?.[Symbol.for('cordis.original')] ?? key)
     if (name) return name.replace(/(koishi-|^@koishijs\/)plugin-/, '')
   }
 
