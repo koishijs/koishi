@@ -30,6 +30,16 @@ describe('@koishijs/loader', () => {
     expect(app.registry.get(loader.data.bar)?.config).to.deep.equal({ a: 1 })
   })
 
+  it('resolves proxied plugin functions', async () => {
+    const fixture = new Loader()
+    fixture.config = {}
+    const app = await fixture.createApp()
+    const plugin = (await fixture.resolve('bar')).apply
+
+    expect(fixture.keyFor(plugin)).to.equal('bar')
+    expect(app.extend().loader.keyFor(plugin)).to.equal('bar')
+  })
+
   it('app.scope.update()', async () => {
     const { app } = loader
     loader.config = {
