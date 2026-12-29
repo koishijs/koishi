@@ -149,11 +149,11 @@ export class Commander {
       this.updateCommands(bot)
     })
 
-    this.domain('el', source => h.parse(source), { greedy: true })
-    this.domain('elements', source => h.parse(source), { greedy: true })
+    this.domain('el', source => Argv.parseElements(source), { greedy: true })
+    this.domain('elements', source => Argv.parseElements(source), { greedy: true })
     this.domain('string', source => h.unescape(source))
     this.domain('text', source => h.unescape(source), { greedy: true })
-    this.domain('rawtext', source => h('', h.parse(source)).toString(true), { greedy: true })
+    this.domain('rawtext', source => h('', Argv.parseElements(source)).toString(true), { greedy: true })
     this.domain('boolean', () => true)
 
     this.domain('number', (source, session) => {

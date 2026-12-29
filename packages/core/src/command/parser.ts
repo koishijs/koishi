@@ -63,6 +63,30 @@ export namespace Argv {
       .replace(/\n/g, '@__KOISHI_NEWLINE__@')
       .replace(/\r/g, '@__KOISHI_RETURN__@')
       .replace(/\t/g, '@__KOISHI_TAB__@')
+
+    // keep h.parse() from trimming newlines around elements (#1561)
+    export const protect = (source: string) => source
+      .replace(/\r\n/g, '@__KOISHI_RETURN__@@__KOISHI_NEWLINE__@')
+      .replace(/\n/g, '@__KOISHI_NEWLINE__@')
+      .replace(/\r/g, '@__KOISHI_RETURN__@')
+  }
+
+  function restoreElements(elements: h[]) {
+    for (const element of elements) {
+      for (const key in element.attrs) {
+        if (typeof element.attrs[key] === 'string') {
+          element.attrs[key] = whitespace.unescape(element.attrs[key])
+        }
+      }
+      if (element.children?.length) restoreElements(element.children)
+    }
+  }
+
+  // re-parse element sources without losing newlines around elements (#1561)
+  export function parseElements(source: string): h[] {
+    const elements = h.parse(whitespace.protect(source))
+    restoreElements(elements)
+    return elements
   }
 
   export class Tokenizer {
@@ -119,8 +143,8 @@ export namespace Argv {
 
     parse(source: string, terminator = '', nested = false): Argv {
       const tokens: Token[] = []
-      source = h.parse(source).map((el) => {
-        return el.type === 'text' ? el.toString() : whitespace.escape(el.toString())
+      source = h.parse(whitespace.protect(source)).map((el) => {
+        return el.type === 'text' ? whitespace.unescape(el.toString()) : whitespace.escape(el.toString())
       }).join('')
       let rest = source, term = ''
       const stopReg = `\\s+|[${escapeRegExp(terminator)}]|$`

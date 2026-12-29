@@ -238,4 +238,27 @@ describe('Parser API', () => {
       expect(inner.rest).to.equal(' baz')
     })
   })
+
+  describe('Newlines around elements (#1561)', () => {
+    const img = '<img src="https://example.com/a.jpg"/>'
+
+    it('preserves newlines between arguments and elements', () => {
+      const argv = Argv.parse('echo \n' + img)
+      expect(argv.tokens).to.have.length(2)
+      expect(argv.tokens[0].content).to.equal('echo')
+      expect(argv.tokens[1].content).to.equal(img)
+    })
+
+    it('preserves newlines after elements', () => {
+      const argv = Argv.parse('echo ' + img + '\nbar')
+      expect(argv.tokens).to.have.length(3)
+      expect(argv.tokens[2].content).to.equal('bar')
+    })
+
+    it('preserves newlines in greedy element arguments', () => {
+      cmd = app.command('preserve1 <content:elements>')
+      const [content] = cmd.parse('123\n' + img + '\n456').args
+      expect(content.map(el => el.toString()).join('')).to.equal('123\n' + img + '\n456')
+    })
+  })
 })
