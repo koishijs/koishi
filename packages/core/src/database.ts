@@ -90,6 +90,9 @@ export namespace Channel {
 interface KoishiDatabase extends minato.Database<Tables, Types, Context> {}
 
 class KoishiDatabase {
+  // tail of pending createUser calls for each (platform, pid)
+  private _userQueue = new Map<string, Promise<void>>()
+
   constructor(public ctx: Context) {
     ctx.mixin(this, {
       getUser: 'database.getUser',
@@ -166,9 +169,32 @@ class KoishiDatabase {
   }
 
   async createUser(platform: string, pid: string, data: Partial<User>) {
+    const key = JSON.stringify([platform, pid])
+    const previous = this._userQueue.get(key) ?? Promise.resolve()
+    const task = previous.then(() => this._createUser(platform, pid, data))
+    const tail = task.then(() => {}, () => {})
+    this._userQueue.set(key, tail)
+    try {
+      return await task
+    } finally {
+      if (this._userQueue.get(key) === tail) this._userQueue.delete(key)
+    }
+  }
+
+  private async _createUser(platform: string, pid: string, data: Partial<User>) {
+    const existing = await this.getUser(platform, pid)
+    if (existing) return existing
     const user = await this.create('user', data)
-    await this.create('binding', { aid: user.id, bid: user.id, pid, platform })
-    return user
+    try {
+      await this.create('binding', { aid: user.id, bid: user.id, pid, platform })
+      return user
+    } catch (err) {
+      // drop the user row that failed to bind; another process may have created the binding first
+      const existing = await this.getUser(platform, pid)
+      await this.remove('user', { id: user.id }).catch(() => {})
+      if (existing) return existing
+      throw err
+    }
   }
 
   getChannel<K extends FlatKeys<Channel>>(platform: string, id: string, modifier?: Driver.Cursor<K>): Promise<FlatPick<Channel, K | 'id' | 'platform'>>

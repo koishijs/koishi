@@ -32,6 +32,66 @@ describe('Database API', () => {
       await app.database.setUser('mock', 'A', { authority: 2 })
       await expect(app.database.getUser('mock', 'A')).eventually.to.have.shape({ authority: 2 })
     })
+
+    it('db.createUser() handles concurrent creation', async () => {
+      const users = await app.database.get('user', {})
+      const [user1, user2] = await Promise.all([
+        app.database.createUser('mock', 'concurrent', { authority: 1 }),
+        app.database.createUser('mock', 'concurrent', { authority: 2 }),
+      ])
+      expect(user1.id).to.equal(user2.id)
+      expect(user1.authority).to.equal(1)
+      await expect(app.database.get('binding', { platform: 'mock', pid: 'concurrent' })).eventually.to.have.length(1)
+      await expect(app.database.get('user', {})).eventually.to.have.length(users.length + 1)
+    })
+
+    it('db.createUser() recovers when binding is created concurrently', async () => {
+      const db = app.database as any
+      const users = await db.get('user', {})
+      const hasOwnCreate = Object.prototype.hasOwnProperty.call(db, 'create')
+      const originalCreate = db.create
+      let conflict = true
+      db.create = async (table: string, data: any) => {
+        if (conflict && table === 'binding' && data.pid === 'external') {
+          conflict = false
+          const rival = await originalCreate.call(db, 'user', { authority: 3 })
+          await originalCreate.call(db, 'binding', { aid: rival.id, bid: rival.id, pid: data.pid, platform: data.platform })
+          throw new Error('duplicate binding')
+        }
+        return originalCreate.call(db, table, data)
+      }
+      try {
+        const user = await db.createUser('mock', 'external', { authority: 1 })
+        expect(user.authority).to.equal(3)
+        const bindings = await db.get('binding', { platform: 'mock', pid: 'external' })
+        expect(bindings).to.have.length(1)
+        expect(bindings[0].aid).to.equal(user.id)
+        const after = await db.get('user', {})
+        expect(after).to.have.length(users.length + 1)
+      } finally {
+        if (hasOwnCreate) db.create = originalCreate
+        else delete db.create
+      }
+    })
+
+    it('db.createUser() rethrows when binding creation fails', async () => {
+      const db = app.database as any
+      const users = await db.get('user', {})
+      const hasOwnCreate = Object.prototype.hasOwnProperty.call(db, 'create')
+      const originalCreate = db.create
+      db.create = async (table: string, data: any) => {
+        if (table === 'binding' && data.pid === 'broken') throw new Error('disk full')
+        return originalCreate.call(db, table, data)
+      }
+      try {
+        await expect(db.createUser('mock', 'broken', { authority: 1 })).to.be.rejectedWith('disk full')
+        expect(await db.get('user', {})).to.have.length(users.length)
+        expect(await db.get('binding', { platform: 'mock', pid: 'broken' })).to.have.length(0)
+      } finally {
+        if (hasOwnCreate) db.create = originalCreate
+        else delete db.create
+      }
+    })
   })
 
   describe('Channel Operations', () => {
